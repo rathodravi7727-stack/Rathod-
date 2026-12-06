@@ -1,0 +1,156 @@
+{
+  "entities": {
+    "UserAccount": {
+      "title": "UserAccount",
+      "description": "Root account document for a signed-in aspirant without sensitive PII.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "onboardingComplete": {
+          "type": "boolean"
+        },
+        "targetExam": {
+          "type": "string",
+          "enum": ["NDA", "CDS", "AFCAT", "OTA", "UNDECIDED"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "displayName", "onboardingComplete", "createdAt", "updatedAt"]
+    },
+    "AspirantDossier": {
+      "title": "AspirantDossier",
+      "description": "Private aspirant dossier containing PII and eligibility calculator inputs.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 254
+        },
+        "fullName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "dob": {
+          "type": "string",
+          "maxLength": 10,
+          "pattern": "^(\\d{4}-\\d{2}-\\d{2})?$"
+        },
+        "gender": {
+          "type": "string",
+          "enum": ["male", "female"]
+        },
+        "maritalStatus": {
+          "type": "string",
+          "enum": ["unmarried", "married"]
+        },
+        "education": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "expectedGradYear": {
+          "type": "integer"
+        },
+        "hasPhysicsMaths102": {
+          "type": "boolean"
+        },
+        "hasDgcaCpl": {
+          "type": "boolean"
+        },
+        "preferredService": {
+          "type": "string",
+          "enum": ["Army", "Navy", "Air Force", "Any"]
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "email", "fullName", "gender", "maritalStatus", "education", "expectedGradYear", "hasPhysicsMaths102", "hasDgcaCpl", "updatedAt"]
+    },
+    "AspirantProgress": {
+      "title": "AspirantProgress",
+      "description": "Saved study planner tasks, completed syllabus topics, PYQ stats, mock scores, and SSB practice logs.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "completedTopics": {
+          "type": "array",
+          "description": "Bounded list of completed syllabus topic IDs (max 150)."
+        },
+        "plannerTasks": {
+          "type": "array",
+          "description": "Bounded list of daily study planner tasks (max 60)."
+        },
+        "pyqAttempted": {
+          "type": "integer"
+        },
+        "pyqCorrect": {
+          "type": "integer"
+        },
+        "mockScores": {
+          "type": "array",
+          "description": "Bounded list of recent mock test summaries (max 30)."
+        },
+        "ssbCount": {
+          "type": "integer"
+        },
+        "streakDays": {
+          "type": "integer"
+        },
+        "lastActiveDate": {
+          "type": "string",
+          "maxLength": 10
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "completedTopics", "plannerTasks", "pyqAttempted", "pyqCorrect", "mockScores", "ssbCount", "streakDays", "lastActiveDate", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserAccount" },
+      "description": "Root account document for a signed-in aspirant."
+    },
+    "/users/{userId}/dossier/{docId}": {
+      "schema": { "$ref": "#/entities/AspirantDossier" },
+      "description": "Private PII and eligibility inputs isolated under the owner's user document."
+    },
+    "/users/{userId}/progress/{docId}": {
+      "schema": { "$ref": "#/entities/AspirantProgress" },
+      "description": "Synced study progress, planner tasks, PYQ & mock history."
+    }
+  }
+}

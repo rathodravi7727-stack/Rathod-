@@ -1,0 +1,205 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global Safety Net: deny all unmatched paths by default
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isVerifiedOwner(userId) {
+      return isSignedIn()
+        && request.auth.uid == userId
+        && request.auth.token.email_verified == true;
+    }
+
+    function parentUserExists(userId) {
+      return exists(/databases/$(database)/documents/users/$(userId))
+        || existsAfter(/databases/$(database)/documents/users/$(userId));
+    }
+
+    function isValidUserAccount(data) {
+      return data.keys().hasAll(['uid', 'displayName', 'onboardingComplete', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'displayName', 'onboardingComplete', 'targetExam', 'createdAt', 'updatedAt'])
+        && isValidId(data.uid)
+        && data.uid == request.auth.uid
+        && data.displayName is string
+        && data.displayName.size() >= 1
+        && data.displayName.size() <= 120
+        && data.onboardingComplete is bool
+        && (!data.keys().hasAny(['targetExam']) || (
+          data.targetExam is string
+          && data.targetExam.size() <= 20
+          && data.targetExam in ['NDA', 'CDS', 'AFCAT', 'OTA', 'UNDECIDED']
+        ))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidDossier(data) {
+      return data.keys().hasAll([
+          'uid', 'email', 'fullName', 'gender', 'maritalStatus',
+          'education', 'expectedGradYear', 'hasPhysicsMaths102', 'hasDgcaCpl', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid', 'email', 'fullName', 'dob', 'gender', 'maritalStatus',
+          'education', 'expectedGradYear', 'hasPhysicsMaths102', 'hasDgcaCpl',
+          'preferredService', 'updatedAt'
+        ])
+        && isValidId(data.uid)
+        && data.uid == request.auth.uid
+        && data.email is string
+        && data.email.size() >= 3
+        && data.email.size() <= 254
+        && data.fullName is string
+        && data.fullName.size() >= 1
+        && data.fullName.size() <= 120
+        && (!data.keys().hasAny(['dob']) || (
+          data.dob is string
+          && data.dob.size() <= 10
+          && data.dob.matches('^(\\d{4}-\\d{2}-\\d{2})?$')
+        ))
+        && data.gender is string
+        && data.gender in ['male', 'female']
+        && data.maritalStatus is string
+        && data.maritalStatus in ['unmarried', 'married']
+        && data.education is string
+        && data.education.size() >= 2
+        && data.education.size() <= 40
+        && data.expectedGradYear is int
+        && data.expectedGradYear >= 2015
+        && data.expectedGradYear <= 2040
+        && data.hasPhysicsMaths102 is bool
+        && data.hasDgcaCpl is bool
+        && (!data.keys().hasAny(['preferredService']) || (
+          data.preferredService is string
+          && data.preferredService in ['Army', 'Navy', 'Air Force', 'Any']
+        ))
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidProgress(data) {
+      return data.keys().hasAll([
+          'uid', 'completedTopics', 'plannerTasks', 'pyqAttempted',
+          'pyqCorrect', 'mockScores', 'ssbCount', 'streakDays',
+          'lastActiveDate', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid', 'completedTopics', 'plannerTasks', 'pyqAttempted',
+          'pyqCorrect', 'mockScores', 'ssbCount', 'streakDays',
+          'lastActiveDate', 'updatedAt'
+        ])
+        && isValidId(data.uid)
+        && data.uid == request.auth.uid
+        && data.completedTopics is list
+        && data.completedTopics.size() <= 150
+        && (data.completedTopics.size() == 0 || data.completedTopics[0] is string)
+        && data.plannerTasks is list
+        && data.plannerTasks.size() <= 60
+        && (data.plannerTasks.size() == 0 || data.plannerTasks[0] is map)
+        && data.pyqAttempted is int
+        && data.pyqAttempted >= 0
+        && data.pyqAttempted <= 50000
+        && data.pyqCorrect is int
+        && data.pyqCorrect >= 0
+        && data.pyqCorrect <= data.pyqAttempted
+        && data.mockScores is list
+        && data.mockScores.size() <= 30
+        && (data.mockScores.size() == 0 || data.mockScores[0] is map)
+        && data.ssbCount is int
+        && data.ssbCount >= 0
+        && data.ssbCount <= 5000
+        && data.streakDays is int
+        && data.streakDays >= 0
+        && data.streakDays <= 5000
+        && data.lastActiveDate is string
+        && data.lastActiveDate.size() <= 10
+        && data.updatedAt is timestamp;
+    }
+
+    match /users/{userId} {
+      allow list: if false;
+      allow get: if isValidId(userId) && isVerifiedOwner(userId);
+      allow create: if isValidId(userId)
+        && isVerifiedOwner(userId)
+        && isValidUserAccount(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(userId)
+        && isVerifiedOwner(userId)
+        && isValidUserAccount(incoming())
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'displayName', 'onboardingComplete', 'targetExam', 'updatedAt'
+        ]);
+      allow delete: if false;
+
+      match /dossier/{docId} {
+        allow list: if false;
+        allow get: if isValidId(userId) && isValidId(docId) && docId == 'profile' && isVerifiedOwner(userId);
+        allow create: if isValidId(userId)
+          && isValidId(docId)
+          && docId == 'profile'
+          && isVerifiedOwner(userId)
+          && isValidDossier(incoming())
+          && incoming().updatedAt == request.time
+          && parentUserExists(userId);
+        allow update: if isValidId(userId)
+          && isValidId(docId)
+          && docId == 'profile'
+          && isVerifiedOwner(userId)
+          && isValidDossier(incoming())
+          && incoming().uid == existing().uid
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'email', 'fullName', 'dob', 'gender', 'maritalStatus',
+            'education', 'expectedGradYear', 'hasPhysicsMaths102',
+            'hasDgcaCpl', 'preferredService', 'updatedAt'
+          ]);
+        allow delete: if isValidId(userId) && isValidId(docId) && docId == 'profile' && isVerifiedOwner(userId);
+      }
+
+      match /progress/{docId} {
+        allow list: if false;
+        allow get: if isValidId(userId) && isValidId(docId) && docId == 'state' && isVerifiedOwner(userId);
+        allow create: if isValidId(userId)
+          && isValidId(docId)
+          && docId == 'state'
+          && isVerifiedOwner(userId)
+          && isValidProgress(incoming())
+          && incoming().updatedAt == request.time
+          && parentUserExists(userId);
+        allow update: if isValidId(userId)
+          && isValidId(docId)
+          && docId == 'state'
+          && isVerifiedOwner(userId)
+          && isValidProgress(incoming())
+          && incoming().uid == existing().uid
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'completedTopics', 'plannerTasks', 'pyqAttempted', 'pyqCorrect',
+            'mockScores', 'ssbCount', 'streakDays', 'lastActiveDate', 'updatedAt'
+          ]);
+        allow delete: if isValidId(userId) && isValidId(docId) && docId == 'state' && isVerifiedOwner(userId);
+      }
+    }
+  }
+}
